@@ -2,7 +2,7 @@
 
 [EmDash](https://github.com/emdash-cms) CMS を、**Claude Code + CodeRouter + pstack + Docker Sandboxes(sbx)** の構成で、隔離環境の中でインストール・起動するための記録と設定です。
 
-Claude Code に EmDash のインストールを任せ、安全に自走させることを目的にしています。
+Claude Code に EmDash のインストールを任せ、安全に自走させることを目的にしています。インストール後は、CodeRouter や Claude Code を使わず、EmDash だけを起動することもできます。
 
 ## 構成
 
@@ -34,9 +34,34 @@ flowchart LR
 - CodeRouter と、接続先プロバイダーの API キー(`NVIDIA_NIM_API_KEY` など)
 - Docker アカウント
 
-## クイックスタート
+## EmDash だけを起動する(CodeRouter・Claude Code 不要)
 
-### 1. サンドボックスの準備(初回のみ)
+サンドボックスが作成済みで、`node_modules` がフォルダに入っていれば、次の1コマンドで起動できます。LLM を使わないため、CodeRouter の起動も Claude Code の起動も不要です。サンドボックスが停止していても、`sbx exec` が自動で起動します。
+
+```powershell
+sbx exec -w <サンドボックス内のリポジトリのパス> claude-cr node ./node_modules/astro/bin/astro.mjs dev --host 0.0.0.0 --port 4321 --foreground
+```
+
+この画面は開いたままにします。停止は `Ctrl+C` です。
+
+`<サンドボックス内のリポジトリのパス>` は、`/c/Users/<ユーザー名>/…/<このリポジトリのフォルダ名>` の形式です。リポジトリのフォルダで次を実行すると確認できます。
+
+```powershell
+sbx exec claude-cr pwd
+```
+
+起動後、ブラウザで開きます。
+
+| 用途 | URL |
+|---|---|
+| サイト | http://127.0.0.1:4321 |
+| 管理画面 | http://127.0.0.1:4321/_emdash/admin |
+
+> `localhost` は IPv6(`::1`)に解決されると接続がリセットされます。`127.0.0.1` を使ってください。
+
+## 初回セットアップ
+
+### 1. sbx の準備
 
 ```powershell
 winget install -h Docker.sbx
@@ -46,9 +71,11 @@ sbx policy allow network localhost:8088
 
 ネットワークポリシーは `Balanced` を選択します。
 
-### 2. サンドボックスの作成(初回のみ)
+### 2. サンドボックスの作成
 
-> **注意**: 必ずこのリポジトリのフォルダに移動してから作成してください。別のフォルダ(ホームなど)で作成すると、そのフォルダ全体がサンドボックスと共有されます。作成後に `sbx ls` で WORKSPACE を確認してください。
+> **注意 1**: 必ずこのリポジトリのフォルダに移動してから作成してください。別のフォルダ(ホームなど)で作成すると、そのフォルダ全体がサンドボックスと共有されます。作成後に `sbx ls` で WORKSPACE を確認してください。
+>
+> **注意 2**: サンドボックスは作成時のフォルダのパスに紐づきます。**フォルダ名を変更すると起動できなくなります**(`workspace directory ... no longer exists`)。変更した場合は、下の「フォルダ名を変更した場合」を参照してください。
 
 ```powershell
 cd <このリポジトリのフォルダ>
@@ -58,7 +85,25 @@ sbx exec claude-cr bash -c "echo 'export ANTHROPIC_AUTH_TOKEN=dummy' >> /etc/san
 
 `ANTHROPIC_AUTH_TOKEN` はダミー値です。実際の認証は CodeRouter 側のプロバイダー設定で行います。
 
-### 3. CodeRouter を起動
+### 3. Node.js のインストール
+
+新しいサンドボックスには Node.js が入っていません。作成したら、次を実行します。
+
+```powershell
+sbx exec claude-cr bash -c "sudo apt-get update && sudo apt-get install -y nodejs-24 npm"
+```
+
+> サンドボックスを作り直すたびに必要です。Claude Code に EmDash のインストールを任せる場合は、Claude Code が必要に応じて自分で入れるため、この手順は不要です。
+
+### 4. ポートを公開
+
+```powershell
+sbx port publish claude-cr 4321:4321/tcp
+```
+
+公開状況は `sbx port ls claude-cr` で確認できます。
+
+### 5. CodeRouter を起動
 
 ```powershell
 coderouter serve --port 8088 --mode sakura-first
@@ -66,7 +111,7 @@ coderouter serve --port 8088 --mode sakura-first
 
 `--mode` は、速度重視なら `sakura-first`、性能重視なら `nim-first` です(プロファイルは自分の `providers.yaml` に合わせてください)。
 
-### 4. pstack を導入(初回のみ)
+### 6. pstack を導入
 
 ```powershell
 sbx run claude-cr
@@ -80,7 +125,7 @@ Claude Code 内で入力します。
 /pstack:setup-pstack
 ```
 
-### 5. EmDash のインストールを依頼(初回のみ)
+### 7. EmDash のインストールを依頼
 
 ```
 /pstack:poteto-mode
@@ -103,36 +148,24 @@ Claude Code 内で入力します。
 実行したコマンドと出力、人が判断すべき点を書く
 ```
 
-### 6. ポートを公開(初回のみ)
+## Claude Code で作業する(2回目以降)
+
+CodeRouter を起動した状態で、リポジトリのフォルダからサンドボックスの Claude Code を起動します。
 
 ```powershell
-sbx ports claude-cr --publish 4321:4321/tcp
+cd <このリポジトリのフォルダ>
+sbx run claude-cr
 ```
 
-`sbx ports` は非推奨です。将来は `sbx port publish claude-cr 4321:4321/tcp` を使います。
+## フォルダ名を変更した場合
 
-## 起動(2回目以降)
-
-CodeRouter を起動した状態で、別の PowerShell から開発サーバーを起動します。この画面は開いたままにします。
+サンドボックスは作成時のパスに紐づいているため、削除して作り直します。プロジェクトのファイル(`node_modules` や `data.db`)はフォルダ側に残ります。サンドボックス内に入れたもの(Node.js、pstack の設定)は消えるので、入れ直します。
 
 ```powershell
-sbx exec -w <サンドボックス内のリポジトリのパス> claude-cr node ./node_modules/astro/bin/astro.mjs dev --host 0.0.0.0 --port 4321 --foreground
+sbx rm claude-cr
 ```
 
-`<サンドボックス内のリポジトリのパス>` は、リポジトリのフォルダで次を実行すると確認できます。
-
-```powershell
-sbx exec claude-cr pwd
-```
-
-起動後、ブラウザで開きます。
-
-| 用途 | URL |
-|---|---|
-| サイト | http://127.0.0.1:4321 |
-| 管理画面 | http://127.0.0.1:4321/_emdash/admin |
-
-> `localhost` は IPv6(`::1`)に解決されると接続がリセットされます。`127.0.0.1` を使ってください。
+そのあと、初回セットアップの 2〜4 を実行します。Claude Code を使う場合は、6 の pstack の導入もやり直します。
 
 ## このリポジトリでの変更点
 
@@ -147,9 +180,11 @@ EmDash の starter テンプレートに対して、サンドボックス内で�
 | 症状 | 原因と対処 |
 |---|---|
 | `sbx: 用語 'sbx' は認識されません` | sbx が未インストール。`winget install -h Docker.sbx` を実行 |
+| `executable file 'node' not found in $PATH` | サンドボックスに Node.js がない。初回セットアップの 3 を実行 |
+| `workspace directory ... no longer exists on the host`(422) | フォルダ名やパスを変更した。「フォルダ名を変更した場合」を参照 |
 | CodeRouter への疎通確認が `502` | CodeRouter が未起動、またはポートが違う。`--port 8088` で起動し直す |
 | ブラウザが `ERR_CONNECTION_RESET` | `localhost` ではなく `127.0.0.1` を使う |
-| `ss` に 4321 が出ない / `curl` が `000` | サンドボックスの再起動で開発サーバーが終了している。起動手順をやり直す |
+| `curl` が `000` を返す | サンドボックスの再起動で開発サーバーが終了している。起動手順をやり直す |
 | Claude Code の hook が `node: not found` | Windows の `node.exe` パスが Linux 側から見えないだけ。動作には影響しない |
 | 自動モードがコマンドを弾く(classifier error) | CodeRouter 経由だと判定リクエストが通らないことがある。ホストの PowerShell から `sbx exec` で直接実行する |
 | ビルド時に `fonts.google.com` が 403 | 警告のみ。解消するなら `sbx policy approval ls` で承認する |
