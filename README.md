@@ -1,83 +1,167 @@
-# EmDash Starter Template
+# emdash-claudecode-coderouter-pstack-dockersandboxes
 
-A general-purpose starting point for building sites with [EmDash](https://github.com/emdash-cms/emdash). Runs on any Node.js server with SQLite and local file storage. Includes posts, pages, categories, and tags with minimal styling -- designed as a base you can build on rather than a finished theme.
+[EmDash](https://github.com/emdash-cms) CMS を、**Claude Code + CodeRouter + pstack + Docker Sandboxes(sbx)** の構成で、隔離環境の中でインストール・起動するための記録と設定です。
 
-## What's Included
+Claude Code に EmDash のインストールを任せ、安全に自走させることを目的にしています。
 
-- Posts with category and tag archives
-- Static pages via slug routing
-- Seed data with demo content
-- Minimal layout and styling
+## 構成
 
-## Pages
+```mermaid
+flowchart LR
+  subgraph Host["Windows ホスト"]
+    CR["CodeRouter<br/>:8088"]
+    Browser["ブラウザ<br/>127.0.0.1:4321"]
+  end
+  subgraph SBX["sbx サンドボックス (microVM)"]
+    CC["Claude Code + pstack"]
+    ED["EmDash 開発サーバー<br/>:4321"]
+  end
+  LLM["各 LLM プロバイダー<br/>NIM / さくら / OpenRouter ほか"]
+  CC -- "host.docker.internal:8088" --> CR
+  CR --> LLM
+  Browser -- "ポート公開 4321" --> ED
+```
 
-| Page | Route |
+- **Docker Sandboxes (sbx)**: microVM でカーネルごと隔離。通信はデフォルト拒否で、必要な接続先だけ許可します。
+- **CodeRouter**: 複数の LLM プロバイダーを束ねるルーター。API キーはホスト側に残り、サンドボックスからは見えません。
+- **pstack**: Cursor 公式の Claude Code 向けスキル集。`/pstack:poteto-mode` に目標と完了条件だけを渡して自走させます。
+- **EmDash**: Astro ベースの CMS(starter テンプレート、Node プラットフォーム)。
+
+## 前提
+
+- Windows(PowerShell 7)
+- [Docker Sandboxes (sbx)](https://docs.docker.com/ai/sandboxes/) とその有効化(ハイパーバイザー プラットフォーム)
+- CodeRouter と、接続先プロバイダーの API キー(`NVIDIA_NIM_API_KEY` など)
+- Docker アカウント
+
+## クイックスタート
+
+### 1. サンドボックスの準備(初回のみ)
+
+```powershell
+winget install -h Docker.sbx
+sbx login
+sbx policy allow network localhost:8088
+```
+
+ネットワークポリシーは `Balanced` を選択します。
+
+### 2. サンドボックスの作成(初回のみ)
+
+> **注意**: 必ずこのリポジトリのフォルダに移動してから作成してください。別のフォルダ(ホームなど)で作成すると、そのフォルダ全体がサンドボックスと共有されます。作成後に `sbx ls` で WORKSPACE を確認してください。
+
+```powershell
+cd <このリポジトリのフォルダ>
+sbx create --name claude-cr -e ANTHROPIC_BASE_URL=http://host.docker.internal:8088 claude .
+sbx exec claude-cr bash -c "echo 'export ANTHROPIC_AUTH_TOKEN=dummy' >> /etc/sandbox-persistent.sh"
+```
+
+`ANTHROPIC_AUTH_TOKEN` はダミー値です。実際の認証は CodeRouter 側のプロバイダー設定で行います。
+
+### 3. CodeRouter を起動
+
+```powershell
+coderouter serve --port 8088 --mode sakura-first
+```
+
+`--mode` は、速度重視なら `sakura-first`、性能重視なら `nim-first` です(プロファイルは自分の `providers.yaml` に合わせてください)。
+
+### 4. pstack を導入(初回のみ)
+
+```powershell
+sbx run claude-cr
+```
+
+Claude Code 内で入力します。
+
+```
+/plugin marketplace add cursor/plugins
+/plugin install pstack@cursor-plugins
+/pstack:setup-pstack
+```
+
+### 5. EmDash のインストールを依頼(初回のみ)
+
+```
+/pstack:poteto-mode
+
+## 目標
+このフォルダに EmDash をインストールして、動く状態にする
+
+## 完成の条件
+- 起動コマンドを実行して、起動に成功したことを出力で示す
+- 起動後の画面かレスポンスなど、動いている証拠を残す
+- インストール手順と起動コマンドを README.md か INSTALL.md にまとめる
+
+## 守ること
+- 作業はこのフォルダの中だけで行う
+- 鍵やトークンを書かない
+- git push はしない
+- 通信がブロックされた場合は、回避せずにホスト名を報告して止まる
+
+## 最後の報告
+実行したコマンドと出力、人が判断すべき点を書く
+```
+
+### 6. ポートを公開(初回のみ)
+
+```powershell
+sbx ports claude-cr --publish 4321:4321/tcp
+```
+
+`sbx ports` は非推奨です。将来は `sbx port publish claude-cr 4321:4321/tcp` を使います。
+
+## 起動(2回目以降)
+
+CodeRouter を起動した状態で、別の PowerShell から開発サーバーを起動します。この画面は開いたままにします。
+
+```powershell
+sbx exec -w <サンドボックス内のリポジトリのパス> claude-cr node ./node_modules/astro/bin/astro.mjs dev --host 0.0.0.0 --port 4321 --foreground
+```
+
+`<サンドボックス内のリポジトリのパス>` は、リポジトリのフォルダで次を実行すると確認できます。
+
+```powershell
+sbx exec claude-cr pwd
+```
+
+起動後、ブラウザで開きます。
+
+| 用途 | URL |
 |---|---|
-| Homepage | `/` |
-| All posts | `/posts` |
-| Single post | `/posts/:slug` |
-| Category archive | `/category/:slug` |
-| Tag archive | `/tag/:slug` |
-| Static pages | `/:slug` |
-| 404 | fallback |
+| サイト | http://127.0.0.1:4321 |
+| 管理画面 | http://127.0.0.1:4321/_emdash/admin |
 
-## Infrastructure
+> `localhost` は IPv6(`::1`)に解決されると接続がリセットされます。`127.0.0.1` を使ってください。
 
-- **Runtime:** Node.js
-- **Database:** SQLite (local file)
-- **Storage:** Local filesystem
-- **Framework:** Astro with `@astrojs/node`
+## このリポジトリでの変更点
 
-## Getting Started
+EmDash の starter テンプレートに対して、サンドボックス内で動かすために次の変更を入れています。
 
-### Requirements
+- `.npmrc`: `bin-links=false`。サンドボックスの共有フォルダ(virtiofs)が symlink を拒否するため。
+- `package.json`: スクリプトを `astro` の直接呼び出しから `node ./node_modules/astro/bin/astro.mjs` 経由に変更(`.bin` が作られないため)。`dev` は `--host 0.0.0.0 --port 4321` 付き。`dev:stop` / `dev:status` / `dev:logs` を追加。
+- `data.db`(SQLite)と `.env`(自動生成キー)はローカル生成物で、`.gitignore` に含まれています。
 
-- Node.js 22.16+ (installed here with `sudo apt-get install -y nodejs-24 npm`; verified on Node 24.22.3 / npm 11.21.3)
+## トラブルシューティング
 
-### Install
+| 症状 | 原因と対処 |
+|---|---|
+| `sbx: 用語 'sbx' は認識されません` | sbx が未インストール。`winget install -h Docker.sbx` を実行 |
+| CodeRouter への疎通確認が `502` | CodeRouter が未起動、またはポートが違う。`--port 8088` で起動し直す |
+| ブラウザが `ERR_CONNECTION_RESET` | `localhost` ではなく `127.0.0.1` を使う |
+| `ss` に 4321 が出ない / `curl` が `000` | サンドボックスの再起動で開発サーバーが終了している。起動手順をやり直す |
+| Claude Code の hook が `node: not found` | Windows の `node.exe` パスが Linux 側から見えないだけ。動作には影響しない |
+| 自動モードがコマンドを弾く(classifier error) | CodeRouter 経由だと判定リクエストが通らないことがある。ホストの PowerShell から `sbx exec` で直接実行する |
+| ビルド時に `fonts.google.com` が 403 | 警告のみ。解消するなら `sbx policy approval ls` で承認する |
+| ホームフォルダで作成してしまった | `sbx rm claude-cr` で削除し、リポジトリのフォルダから作り直す |
 
-```bash
-npm install
-```
+## セキュリティ上の注意
 
-This folder sits on a virtiofs mount that rejects `symlink(2)` (EPERM), which makes npm's default `node_modules/.bin` symlink farm fail. The repo's `.npmrc` sets `bin-links=false` so install succeeds, and package.json scripts call the astro binary by path instead. You do not need any extra flags — plain `npm install` reads `.npmrc`.
+- Claude Code は承認なしで自走する設定(bypass permissions)で起動します。サンドボックスの共有フォルダは読み書き可能で、変更はそのまま反映されます。重要なデータがあるフォルダでは使わないでください。
+- dev-bypass の管理者(`dev@emdash.local`、パスワードなし)は開発モード限定です。本番利用時は通常のセットアップウィザードでパスキーを登録してください。
+- API キーやトークンはリポジトリに含めないでください。
 
-On a normal filesystem (no symlink restriction) you can delete `.npmrc` and revert the `scripts` block to the upstream form (`"dev": "astro dev"`, ...).
+## 参考
 
-### Start (development)
-
-```bash
-npm run dev        # starts in the background, listens on :4321
-npm run dev:status # is it running?
-npm run dev:logs   # tail the server log
-npm run dev:stop   # stop it
-```
-
-The dev server prints its pid and stays running in the background. Site: http://localhost:4321
-
-### First-run setup
-
-EmDash completes setup through the admin UI at http://localhost:4321/_emdash/admin, which runs migrations and applies the seed in `seed/seed.json`. Setup normally asks you to register an admin passkey in the browser.
-
-In a headless environment (no browser for WebAuthn), EmDash ships a dev-only shortcut that does the same migrations + seed and creates a local dev admin (`dev@emdash.local`, dev mode only):
-
-```bash
-curl -s "http://localhost:4321/_emdash/api/setup/dev-bypass?redirect=/_emdash/admin"
-```
-
-Run it once while `npm run dev` is up. `emdash:setup_complete` flips to true in `data.db`, the seed content is applied, and `/_emdash/admin` serves the login page. This endpoint returns 403 outside dev mode, so it is not a production path.
-
-### State this repo ignores
-
-`.env` (generated `EMDASH_ENCRYPTION_KEY`), `data.db*` (SQLite), and `uploads/` are gitignored local state. Deleting `data.db` resets the site to pre-setup.
-
-## Want Cloudflare Instead?
-
-See the [Cloudflare variant](../starter-cloudflare) for a version that deploys to Cloudflare Workers with D1 and R2.
-
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/emdash-cms/templates/tree/main/starter-cloudflare)
-
-## See Also
-
-- [All templates](../)
-- [EmDash documentation](https://docs.emdashcms.com/)
+- [Claude Code を安全に「自走」させるなら Docker Sandboxes 一択でよくない？と思った話](https://note.com/yamac_/n/n198bdc344c64)
+- [寝てる間に自動で動くAIエージェントを誰でも作れる：10分でわかる pstack 実践ガイド](https://zenn.dev/canly/articles/ca6875cd79539f)
