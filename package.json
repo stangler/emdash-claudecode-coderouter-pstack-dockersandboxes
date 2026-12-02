@@ -1,0 +1,31 @@
+{
+  "name": "emdash",
+  "version": "0.0.3",
+  "private": true,
+  "type": "module",
+  "emdash": {
+    "label": "Starter",
+    "seed": "seed/seed.json"
+  },
+  "scripts": {
+    "dev": "node ./node_modules/astro/bin/astro.mjs dev --host 0.0.0.0 --port 4321",
+    "dev:stop": "node ./node_modules/astro/bin/astro.mjs dev stop",
+    "dev:status": "node ./node_modules/astro/bin/astro.mjs dev status",
+    "dev:logs": "node ./node_modules/astro/bin/astro.mjs dev logs",
+    "build": "node ./node_modules/astro/bin/astro.mjs build",
+    "preview": "node ./node_modules/astro/bin/astro.mjs preview",
+    "start": "node ./dist/server/entry.mjs",
+    "typecheck": "node ./node_modules/@astrojs/check/bin/astro-check.js"
+  },
+  "dependencies": {
+    "@astrojs/node": "^11.1.5",
+    "@astrojs/react": "^7.0.0",
+    "astro": "^7.3.2",
+    "emdash": "^1.5.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.10"
+  }
+}
